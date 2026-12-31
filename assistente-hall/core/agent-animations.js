@@ -94,7 +94,8 @@
     }
 
     agent() { return this.selector.loaded.get(this.agentId); }
-    names() { return Object.keys(this.agent()?.definition.animations || {}).sort((a, b) => a.localeCompare(b)); }
+    names() { return Object.keys(this.agent()?.definition.animations || {})
+      .filter(name => !app.isVisibilityAnimation?.(name)).sort((a, b) => a.localeCompare(b)); }
 
     selectAgent(id) {
       if (this.agentId === id) return;

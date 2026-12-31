@@ -64,7 +64,10 @@
         };
         this.stage.hidden = false;
         app.state = 'show';
-        const choices = this.animationSequence;
+        const choices = this.animationSequence && {
+          ...this.animationSequence,
+          message: this.animationSequence.message?.filter(name => !app.isVisibilityAnimation?.(name))
+        };
         const custom = choices && ['entry', 'message', 'exit'].every(group => Array.isArray(choices[group]) && choices[group].length);
         const choose = options => options[Math.floor(Math.random() * options.length)];
         const entrance = custom ? choose(choices.entry) : 'SHOW';
