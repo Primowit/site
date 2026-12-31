@@ -9,8 +9,15 @@
       send('hall-error', { message: app?.error || 'Não foi possível iniciar o assistente.' });
       return;
     }
-    // O painel permanece indisponível no desktop. A seleção continua ativa.
-    selector.open = () => {};
+    const close = selector.close.bind(selector);
+    selector.close = (...args) => {
+      const result = close(...args);
+      if (selector.panel.hidden) {
+        document.documentElement.classList.remove('panel-visible');
+        send('hall-close');
+      }
+      return result;
+    };
     let requestedAgent = null;
     const selectRequested = () => {
       const radio = selector.radios.find(item => item.value === requestedAgent && !item.disabled);
@@ -28,9 +35,15 @@
     });
     window.addEventListener('message', event => {
       if (event.source !== window.parent || event.origin !== location.origin) return;
-      if (event.data?.type !== 'hall-select') return;
-      requestedAgent = event.data.agent;
-      selectRequested();
+      if (event.data?.type === 'hall-open') {
+        document.documentElement.classList.add('panel-visible');
+        selector.open();
+      } else if (event.data?.type === 'hall-close' && !selector.panel.hidden) {
+        selector.close();
+      } else if (event.data?.type === 'hall-select') {
+        requestedAgent = event.data.agent;
+        selectRequested();
+      }
     });
     send('hall-ready');
   }).catch(error => send('hall-error', { message: String(error.message || error) }));
