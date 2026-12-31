@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <script>if (new URLSearchParams(location.search).get('embedded') === '1') document.documentElement.classList.add('embedded');</script>
-  <link rel="stylesheet" href="bridge.css">
+  <link rel="stylesheet" href="bridge.css?v=0.24.108">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AssistenteHall — 0.24.77</title>
-  <link rel="stylesheet" href="styles/overlay.css?v=0.24.77">
+  <title>AssistenteHall — 0.24.108</title>
+  <link rel="stylesheet" href="styles/overlay.css?v=0.24.108">
   <script defer src="agents/merlin/merlin-data.js"></script>
   <script defer src="agents/clippy/clippy-data.js"></script>
   <script defer src="agents/bonzi/bonzi-data.js"></script>
@@ -19,25 +19,31 @@
   <script defer src="agents/victor/victor-data.js"></script>
   <script defer src="agents/catalog.js"></script>
   <script defer src="data/masterizacoes-teste.js"></script>
-  <script defer src="core/messages.js"></script>
-  <script defer src="core/text-format.js"></script>
+  <script defer src="core/messages.js?v=0.24.108"></script>
+  <script defer src="core/text-format.js?v=0.24.108"></script>
   <script defer src="data/eventos-config.js"></script>
-  <script defer src="core/events.js"></script>
-  <script defer src="core/events-panel.js?v=0.24.77"></script>
-  <script defer src="core/events-auto.js?v=0.24.52"></script>
-  <script defer src="core/agents.js"></script>
-  <script defer src="core/runtime.js"></script>
-  <script defer src="core/animation.js"></script>
-  <script defer src="core/event-image.js?v=0.24.51"></script>
-  <script defer src="core/presentation.js"></script>
-  <script defer src="core/tabs.js"></script>
-  <script defer src="core/merlin-settings.js?v=0.24.77"></script>
-  <script defer src="core/merlin-panel.js?v=0.24.77"></script>
-  <script defer src="core/configuration.js?v=0.24.77"></script>
-  <script defer src="core/agent-animations.js"></script>
-  <script defer src="core/selector.js"></script>
-  <script defer src="core/main.js?v=0.24.77"></script>
-  <script defer src="bridge.js"></script>
+  <script defer src="core/events.js?v=0.24.108"></script>
+  <script defer src="core/events-panel.js?v=0.24.108"></script>
+  <script defer src="core/events-auto.js?v=0.24.108"></script>
+  <script defer src="core/agents.js?v=0.24.108"></script>
+  <script defer src="core/runtime.js?v=0.24.108"></script>
+  <script defer src="core/animation.js?v=0.24.108"></script>
+  <script defer src="core/event-image.js?v=0.24.108"></script>
+  <script defer src="core/presentation.js?v=0.24.108"></script>
+  <script defer src="core/tabs.js?v=0.24.108"></script>
+  <script defer src="core/merlin-settings.js?v=0.24.108"></script>
+  <script defer src="core/merlin-panel.js?v=0.24.108"></script>
+  <script defer src="core/configuration.js?v=0.24.108"></script>
+  <script defer src="core/agent-animations.js?v=0.24.108"></script>
+  <script defer src="core/selector.js?v=0.24.108"></script>
+  <script defer src="core/setup-preview.js?v=0.24.108"></script>
+  <script defer src="core/location-demo.js?v=0.24.108"></script>
+  <script defer src="core/panel-modes.js?v=0.24.108"></script>
+  <script defer src="core/main.js?v=0.24.108"></script>
+  <script defer src="bridge.js?v=0.24.108"></script>
+  <link rel="stylesheet" href="styles/panel-modes.css?v=0.24.108">
+
+  <link rel="stylesheet" href="styles/location-demo.css?v=0.24.108">
 </head>
 <body>
   <div id="startup-loading" class="startup-loading" role="status" aria-live="polite" aria-label="Carregando AssistenteHall">
@@ -53,7 +59,7 @@
   </main>
   <section id="settings" aria-labelledby="panel-title" hidden>
     <header class="panel-header">
-      <div class="panel-heading"><h1 id="panel-title">AssistenteHall</h1><span class="eyebrow">0.24.77</span><p id="selected-agent-name">Carregando…</p></div>
+      <div class="panel-heading"><h1 id="panel-title">AssistenteHall</h1><span class="eyebrow">0.24.108</span><p id="selected-agent-name">Carregando…</p></div>
       <button id="close-panel" type="button" aria-label="Fechar painel">Fechar · F1</button>
     </header>
     <nav class="panel-tabs" role="tablist" aria-label="Seções do painel">
@@ -123,7 +129,7 @@
       <details ontoggle="if(this.open &amp;&amp; !this.querySelector('iframe').hasAttribute('src')) this.querySelector('iframe').src=this.querySelector('iframe').dataset.url"><summary>Consultar platina por membro e jogo</summary>
         <iframe title="Consulta de platinas" data-url="https://assistentelive.cleitondiles32.workers.dev/consulta" style="width:100%;height:24rem;border:0"></iframe>
       </details>
-      <p class="tab-description">A lista mostra todas as masterizações da planilha. A coleta é somente leitura e atualiza automaticamente mesmo com o painel fechado; apenas as platinas após o marco atual entram na fila de anúncios.</p>
+      <p class="tab-description">O AssistenteHall acompanha as masterizações desde <strong id="merlin-first-open"></strong>. Ao reabrir, ele anuncia as pendentes da mais antiga para a mais recente.</p>
       <section class="sheet-collection-controls" aria-labelledby="sheet-collection-title">
         <div class="sheet-collection-heading">
           <div><h3 id="sheet-collection-title">Coleta de masterizações</h3><p class="tab-description">Leitura direta da aba Masterizações do Google Sheets. As preferências são salvas neste OBS.</p></div>
@@ -145,7 +151,7 @@
     </section>
     <section id="pane-anuncios" class="tab-pane" role="tabpanel" aria-labelledby="tab-anuncios" hidden>
       <h2>Anúncios de eventos</h2>
-      <p class="tab-description">A lista é carregada ao iniciar e atualizada a cada minuto, sem depender desta aba. Anúncios criados vêm da aba Eventos e seguem as datas e a hora final. Eventos do Hall vêm da aba Geral eventos e aparecem enquanto o Status estiver ativo. As duas listas compartilham as configurações abaixo.</p>
+      <p class="tab-description">A lista é atualizada a cada minuto enquanto esta aba estiver aberta. Antes de cada anúncio automático, o assistente consulta a planilha novamente. Anúncios criados vêm da aba Eventos e seguem as datas e a hora final. Eventos do Hall vêm da aba Geral eventos e aparecem enquanto o Status estiver ativo. As duas listas compartilham as configurações abaixo.</p>
       <fieldset class="event-image-options event-reading-setting">
         <legend>Tempo de exibição de cada anúncio</legend>
         <label for="event-reading-seconds">Segundos por mensagem</label>
@@ -223,7 +229,7 @@
           </div>
           <aside class="local-announcement-editor-preview" aria-label="Prévia do anúncio local">
             <h3>Prévia do balão</h3>
-            <div id="local-announcement-preview" class="event-announcement-preview image-left image-size-medium message-width-max mastery-text-medium message-font-arial">
+            <div id="local-announcement-preview" class="event-announcement-preview image-left image-size-medium message-font-arial">
               <img class="event-announcement-image" alt="" hidden>
               <div class="event-announcement-text"><p id="local-announcement-preview-message">Sua mensagem aparecerá aqui.</p></div>
             </div>
@@ -275,11 +281,9 @@ em {Tempo}</textarea>
       </div>
         <fieldset class="merlin-setting merlin-options">
           <legend>Tamanho do texto</legend>
-          <div class="merlin-option-list">
-            <label class="merlin-option"><input type="radio" name="merlin-font-size" value="small"><span>Pequeno</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-font-size" value="medium"><span>Médio</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-font-size" value="large"><span>Grande</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-font-size" value="xlarge"><span>Extra grande</span></label>
+          <div class="message-size-slider">
+            <input type="range" id="merlin-font-size" aria-label="Tamanho do texto">
+            <output for="merlin-font-size"></output>
           </div>
         </fieldset>
         <fieldset class="merlin-setting merlin-options">
@@ -331,16 +335,10 @@ em {Tempo}</textarea>
         </fieldset>
         <fieldset class="merlin-setting merlin-options">
           <legend>Largura do balão</legend>
-          <p class="setting-hint">O balão se ajusta automaticamente ao conteúdo. O tamanho escolhido é o limite máximo; “Máximo disponível” usa toda a largura livre da tela.</p>
-          <div class="merlin-option-list">
-            <label class="merlin-option"><input type="radio" name="merlin-bubble-width" value="320"><span>320 px</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-bubble-width" value="400"><span>400 px</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-bubble-width" value="480"><span>480 px</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-bubble-width" value="640"><span>640 px</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-bubble-width" value="800"><span>800 px</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-bubble-width" value="1000"><span>1000 px</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-bubble-width" value="1200"><span>1200 px</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-bubble-width" value="max"><span>Máximo disponível</span></label>
+          <p class="setting-hint">O balão cresce com a mensagem até a largura escolhida ou o espaço disponível na tela.</p>
+          <div class="message-size-slider">
+            <input type="range" id="merlin-bubble-width" aria-label="Largura do balão">
+            <output for="merlin-bubble-width"></output>
           </div>
         </fieldset>
         <fieldset class="merlin-setting merlin-options">
@@ -352,18 +350,10 @@ em {Tempo}</textarea>
             <label class="merlin-option"><input type="radio" name="merlin-time-format" value="seconds"><span>Total em segundos</span></label>
           </div>
         </fieldset>
-        <fieldset class="merlin-setting merlin-options">
-          <legend>Masterizações antigas</legend>
-          <div class="merlin-option-list">
-            <label class="merlin-option"><input type="radio" name="merlin-history-policy" value="new-only"><span>Só as novas, a partir de agora</span></label>
-            <label class="merlin-option"><input type="radio" name="merlin-history-policy" value="unannounced"><span>Todas que ainda não foram anunciadas</span></label>
-          </div>
-          <p class="setting-hint">O marco começa quando o OBS abre ou você clica em Atualizar. Só entram platinas cuja data de conquista seja posterior a esse momento.</p>
-        </fieldset>
       <div class="merlin-preview" id="merlin-preview" role="button" tabindex="0" aria-label="Trocar exemplo aleatório da prévia" title="Clique para trocar o exemplo">
         <strong id="merlin-preview-title">Prévia de masterização · clique para trocar o exemplo</strong>
         <div class="merlin-preview-content">
-          <div id="merlin-preview-bubble" class="merlin-preview-bubble message-width-max">
+          <div id="merlin-preview-bubble" class="merlin-preview-bubble">
             <p id="merlin-template-preview" aria-live="polite">Blumzeira platinou Penguin Land (Master System) em 810 horas e 53 minutos — Penguin Land (Master System)</p>
           </div>
         </div>
@@ -478,7 +468,6 @@ em {Tempo}</textarea>
   </section>
 </body>
 </html>
-
 
 
 

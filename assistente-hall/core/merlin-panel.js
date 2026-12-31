@@ -2,10 +2,37 @@
   'use strict';
   const app = window.AssistenteLive;
   const STORAGE_KEY = 'AssistenteLive.merlinQueue.v1';
+  const SHOWN_PREFIX = 'AssistenteLive.merlinShown.v1.';
+  const FIRST_OPEN_KEY = 'AssistenteLive.firstOpenedAt.v1';
   const COLLECTION_SETTINGS_KEY = 'AssistenteLive.merlinCollection.v1';
   const DEFAULT_POLL_INTERVAL_MS = 30 * 1000;
   const MAX_ROWS = 5000;
   const MAX_COLLECTION_PREVIEW_ROWS = 200;
+
+  // A abertura pertence a esta instalação, fora do cache e das preferências exportáveis.
+  function firstOpening() {
+    const openedAt = Math.floor(window.performance?.timeOrigin || Date.now());
+    let start = openedAt;
+    try {
+      const stored = Number(localStorage.getItem(FIRST_OPEN_KEY));
+      if (Number.isSafeInteger(stored) && stored > 0 && Number.isFinite(new Date(stored).getTime())) return stored;
+      // Versões antigas renovavam o marco. Aproveite o último disponível para cobrir o período offline.
+      let legacy;
+      try { legacy = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
+      if (legacy?.version === 1) {
+        start = [legacy.historyCutoffAt, legacy.syncedAt].map(Number)
+          .find(at => Number.isSafeInteger(at) && at > 0 && at <= openedAt) || openedAt;
+      }
+      localStorage.setItem(FIRST_OPEN_KEY, String(start));
+    } catch {
+      document.getElementById('storage-note').textContent = 'Não foi possível salvar a data da primeira abertura. Verifique o armazenamento local.';
+    }
+    return start;
+  }
+  const firstOpenedAt = firstOpening();
+  const emptyCache = (shown = {}) => ({
+    version: 1, initialized: false, syncedAt: 0, revision: '', catalog: null, records: [], shown
+  });
 
   app.MerlinPanel = class {
     constructor(selector, present) {
@@ -30,14 +57,13 @@
       this.showCollectedInput.checked = this.collectionSettings.showList;
       this.collectedList.hidden = !this.collectionSettings.showList;
       this.cache = this.loadCache();
-      this.applyHistoryPolicy(false, true);
+      this.receipts = new Map();
+      this.restoreReceipts();
+      document.getElementById('merlin-first-open').textContent = this.date(firstOpenedAt);
       selector.merlinSettings.setPreviewRecords(this.cache.records);
       selector.merlinSettings.setAvailableMembers(this.cache.catalog?.members || this.activeMemberOptions(this.cache.records));
       selector.merlinSettings.setAvailableConsoles(this.cache.catalog?.consoles || this.cache.records.map(record => record.console));
-      this.refreshButton.addEventListener('click', () => {
-        this.applyHistoryPolicy(true, true);
-        void this.sync(true);
-      });
+      this.refreshButton.addEventListener('click', () => { void this.sync(true); });
       this.autoCollectInput.addEventListener('change', () => {
         this.collectionSettings.enabled = this.autoCollectInput.checked;
         this.saveCollectionSettings();
@@ -53,6 +79,7 @@
       this.showCollectedInput.addEventListener('change', () => {
         this.collectionSettings.showList = this.showCollectedInput.checked;
         this.collectedList.hidden = !this.collectionSettings.showList;
+        if (this.collectionSettings.showList) this.renderCollectorList();
         this.saveCollectionSettings();
       });
       this.announceButton.addEventListener('click', () => { void this.announcePending(); });
@@ -89,23 +116,49 @@
         if (saved?.version === 1 && Array.isArray(saved.records) && saved.records.length <= MAX_ROWS) {
           return {
             version: 1, initialized: Boolean(saved.initialized), syncedAt: Number(saved.syncedAt) || 0,
-            policy: saved.policy === 'new-only' ? 'new-only' : 'unannounced',
-            historyCutoffAt: Number.isFinite(Number(saved.historyCutoffAt)) ? Number(saved.historyCutoffAt) : 0,
-            resetAllPending: Boolean(saved.resetAllPending),
             revision: String(saved.revision || ''),
             catalog: saved.catalog && typeof saved.catalog === 'object' && Array.isArray(saved.catalog.members) && Array.isArray(saved.catalog.consoles) ? saved.catalog : null,
             records: saved.records.filter(row => row && typeof row.key === 'string' && row.key),
-            shown: saved.shown && typeof saved.shown === 'object' ? saved.shown : {},
-            ignored: Array.isArray(saved.ignored) ? saved.ignored.filter(key => typeof key === 'string') : []
+            shown: saved.shown && typeof saved.shown === 'object' && !Array.isArray(saved.shown) ? saved.shown : {}
           };
         }
       } catch {}
-      return { version: 1, initialized: false, syncedAt: 0, policy: '', historyCutoffAt: 0, resetAllPending: false, revision: '', catalog: null, records: [], shown: {}, ignored: [] };
+      return emptyCache();
+    }
+
+    // Uma confirmação pequena e imediata por anúncio, inclusive se o OBS fechar
+    // antes da próxima coleta. O cache anterior continua sendo aceito.
+    restoreReceipts() {
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const name = localStorage.key(i);
+          if (!name?.startsWith(SHOWN_PREFIX)) continue;
+          const at = localStorage.getItem(name);
+          if (!at || !Number.isFinite(Date.parse(at))) continue;
+          this.cache.shown[name.slice(SHOWN_PREFIX.length)] = { at };
+          this.receipts.set(name, at);
+        }
+      } catch { this.status.textContent = 'Não consegui restaurar o histórico de anúncios neste OBS.'; }
+    }
+
+    markShown(record) {
+      const at = new Date().toISOString();
+      const name = SHOWN_PREFIX + record.key;
+      this.cache.shown[record.key] = { at };
+      try {
+        localStorage.setItem(name, at);
+        this.receipts.set(name, at);
+      } catch { this.save(); }
     }
 
     save() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(this.cache));
+        // Só descartar confirmações depois de gravá-las no cache completo.
+        for (const [name, at] of this.receipts) {
+          if (localStorage.getItem(name) === at) localStorage.removeItem(name);
+        }
+        this.receipts.clear();
         return true;
       } catch {
         this.status.textContent = 'Não consegui salvar o cache neste OBS. Libere espaço nos dados locais do navegador.';
@@ -119,7 +172,7 @@
     }
 
     onOpen() {
-      this.fitAutoImages();
+      if (this.dirty) this.render(); else if (!this.previewObserver) this.fitAutoImages();
       if (this.collectionSettings.enabled && !this.cache.initialized) void this.sync(true);
     }
 
@@ -127,39 +180,6 @@
       if (app.merlinSettings.imageLayout().size !== 'auto') return;
       for (const bubble of this.list.querySelectorAll('.merlin-queue-preview.image-size-auto')) {
         app.fitImagesToText(bubble, bubble.querySelector('.mastery-text'));
-      }
-    }
-
-    refreshPreviewWidths() {
-      const width = app.merlinSettings.imageLayout().bubbleWidth || 'max';
-      for (const bubble of this.list.querySelectorAll('.merlin-queue-preview')) {
-        bubble.classList.remove('message-width-auto', 'message-width-320', 'message-width-400', 'message-width-480', 'message-width-640', 'message-width-800', 'message-width-1000', 'message-width-1200', 'message-width-max');
-        bubble.classList.add(`message-width-${width}`);
-        bubble.style.setProperty('--message-width', `${width === 'max' ? 0 : width}px`);
-      }
-      this.fitAutoImages();
-    }
-
-    refreshNamePreviews({ memberId = null } = {}) {
-      const settings = app.merlinSettings;
-      for (const item of this.list.querySelectorAll('.merlin-queue-item')) {
-        const record = item._merlinRecord;
-        if (!record || (memberId && record.memberId !== memberId)) continue;
-        item.querySelector(':scope > strong').textContent = `${settings.memberName(record.memberId, record.member)} — ${record.game}`;
-        const text = item.querySelector('.mastery-text');
-        if (text) {
-          text.replaceChildren();
-          app.appendFormattedText(text, app.merlinMessage.render(settings.templateFor(record), {
-            Membro: settings.memberName(record.memberId, record.member), Jogo: record.game, Console: settings.consoleName(record.console),
-            Tempo: record.time, Evento: record.activity
-          }, settings.value.timeFormat));
-        }
-      }
-      if (memberId && this.collectedList) {
-        for (const row of this.collectedList.querySelectorAll('tr')) {
-          const record = row._merlinRecord;
-          if (record?.memberId === memberId) row.cells[1].textContent = settings.memberName(record.memberId, record.member);
-        }
       }
     }
 
@@ -174,105 +194,101 @@
     }
 
     processPending() {
+      if (app.workController.signal.aborted) return;
+      if (!this.selector.presenterIds.some(id => this.selector.loaded.has(id))) return;
       if (this.loading || this.running || this.deferAuto || this.selector.busy || this.selector.events?.running || this.selector.panel.hidden === false || this.counts().pending === 0) return;
       void this.announcePending();
     }
 
-    async sync(force) {
-      if (this.loading) return;
+    sync(force) {
+      if (this.syncTask) return this.syncTask;
       if (!force && !this.collectionSettings.enabled) return;
-      const signal = app.workController.signal;
+      // Abrir o painel cancela a apresentação, mas não a leitura da planilha.
+      this.syncTask = this.collect(force).finally(() => { this.syncTask = null; });
+      return this.syncTask;
+    }
+
+    async collect(force) {
       this.loading = true;
       this.updateControls();
       this.status.textContent = force || !this.cache.initialized ? 'Lendo as masterizações do Google Sheets…' : 'Verificando se há novas masterizações…';
       this.collectStatus.textContent = force || !this.cache.initialized ? 'Lendo a aba Masterizações do Google Sheets…' : 'Verificando a versão da aba Masterizações…';
       const controller = new AbortController();
-      const cancel = () => controller.abort();
-      signal.addEventListener('abort', cancel, { once: true });
-      const timer = setTimeout(cancel, 20000);
+      const signal = controller.signal;
+      const timer = setTimeout(() => controller.abort(), 20000);
       try {
         const config = app.eventsConfig;
-        const marker = await this.readRevision(config, controller.signal);
+        const marker = await this.readRevision(config, signal);
         const revision = marker.revision;
         app.checkSignal(signal);
-        if (controller.signal.aborted) throw app.abortError();
-        if (!force && this.cache.initialized && revision && revision === this.cache.revision && this.cache.policy === this.policy()) {
+        if (!force && this.cache.initialized && revision && revision === this.cache.revision) {
           this.cache.syncedAt = Date.now();
           this.status.textContent = `Sem mudanças nas masterizações. Versão ${revision}; verificada às ${this.date(this.cache.syncedAt)}.`;
           this.collectStatus.textContent = `Sem novas masterizações. Versão ${revision}; próxima verificação em 30 s.`;
           return;
         }
-        const url = new URL(`https://docs.google.com/spreadsheets/d/${config.spreadsheetId}/gviz/tq`);
-        url.search = new URLSearchParams({
-          tqx: 'out:csv', sheet: config.masteriesSheetName, range: 'A1:M5000', headers: '1', t: String(Date.now())
-        }).toString();
-        const response = await fetch(url.href, {
-          method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store',
-          referrerPolicy: 'no-referrer', signal: controller.signal
-        });
-        if (!response.ok) throw new Error(`Google Sheets respondeu HTTP ${response.status}. Confira se a planilha permite leitura neste OBS.`);
-        const csv = await response.text();
-        app.checkSignal(signal);
-        if (controller.signal.aborted) throw app.abortError();
-        const rows = this.parseSheet(csv);
+        const rows = await this.readMasteries(config, signal);
         this.cache.catalog = marker.catalog;
         this.selector.merlinSettings.setAvailableMembers(marker.catalog?.members || this.activeMemberOptions(rows));
         this.selector.merlinSettings.setAvailableConsoles(marker.catalog?.consoles || rows.map(row => row.console));
         this.merge(rows);
         this.selector.merlinSettings.setPreviewRecords(this.cache.records);
+        document.dispatchEvent(new Event('hall-preview-updated'));
         this.deferAuto = false;
         this.cache.syncedAt = Date.now();
         this.cache.revision = revision;
         this.cache.initialized = true;
-        this.cache.resetAllPending = false;
-        this.cache.policy = this.policy();
         this.save();
         this.status.textContent = `Coleta concluída: ${this.cache.records.length} masterização(ões) no cache local. ${this.counts().pending} pendente(s).`;
         this.collectStatus.textContent = `Coleta concluída: ${this.cache.records.length} masterização(ões), versão ${revision || 'não informada'}. Próxima verificação ${this.collectionSettings.enabled ? 'em 30 s' : 'manual'}.`;
         this.render();
       } catch (error) {
-        this.status.textContent = signal.aborted ? 'Coleta cancelada.'
-          : controller.signal.aborted ? 'A coleta passou de 20 segundos. Tente novamente.'
+        this.status.textContent = signal.aborted ? 'A coleta passou de 20 segundos. Tente novamente.'
           : error instanceof TypeError ? 'Não consegui ler a planilha diretamente. Confira a internet, o acesso de leitura e se o Google Sheets permite a consulta.'
           : error.message;
-        this.collectStatus.textContent = signal.aborted ? 'Coleta cancelada.' : this.status.textContent;
+        this.collectStatus.textContent = this.status.textContent;
+        return false;
       } finally {
         clearTimeout(timer);
-        signal.removeEventListener('abort', cancel);
         this.loading = false;
         this.updateControls();
-        if (!signal.aborted) this.processPending();
+        this.processPending();
       }
     }
 
-    policy() { return app.merlinSettings?.value?.historyPolicy || 'new-only'; }
-
-    applyHistoryPolicy(refresh = true, resetWindow = false) {
-      const policy = this.policy();
-      const changed = this.cache.policy !== policy;
-      const hasCutoff = Number.isFinite(Number(this.cache.historyCutoffAt)) && Number(this.cache.historyCutoffAt) > 0;
-      const needsUpdate = policy === 'new-only'
-        ? resetWindow || !hasCutoff
-        : hasCutoff || this.cache.ignored.length > 0;
-      if (!changed && !needsUpdate) return false;
-      this.cache.historyCutoffAt = policy === 'new-only' ? Math.floor(Date.now() / 1000) * 1000 - 999 : 0;
-      this.cache.ignored = [];
-      this.cache.resetAllPending = false;
-      this.cache.policy = policy;
-      this.save();
-      if (refresh) {
-        this.render();
-        this.updateControls();
-      }
-      if (policy === 'unannounced') this.processPending();
-      return true;
+    async readMasteries(config, signal) {
+      const url = new URL(`https://docs.google.com/spreadsheets/d/${config.spreadsheetId}/gviz/tq`);
+      url.search = new URLSearchParams({
+        tqx: 'out:csv', sheet: config.masteriesSheetName, range: 'A1:M5000', headers: '1', t: String(Date.now())
+      }).toString();
+      const response = await fetch(url.href, {
+        method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store',
+        referrerPolicy: 'no-referrer', signal
+      });
+      if (!response.ok) throw new Error(`Google Sheets respondeu HTTP ${response.status}. Confira se a planilha permite leitura neste OBS.`);
+      const csv = await response.text();
+      app.checkSignal(signal);
+      return this.parseSheet(csv);
     }
 
-    isAfterHistoryCutoff(record) {
-      if (this.policy() !== 'new-only') return true;
-      const detectedAt = Date.parse(record?.detectedAt || '');
-      const cutoff = Number(this.cache.historyCutoffAt) || 0;
-      return cutoff > 0 && Number.isFinite(detectedAt) && detectedAt > cutoff;
+    async demoRecords(signal) {
+      if (this.cache.records.length) return this.cache.records;
+      if (this.syncTask) {
+        const result = await this.syncTask;
+        if (result === false) throw new Error(this.collectStatus.textContent);
+        return this.cache.records;
+      }
+      // Uma consulta só para a prévia não ativa a coleta nem altera o histórico.
+      const controller = new AbortController();
+      const stop = () => controller.abort();
+      signal.addEventListener('abort', stop, { once: true });
+      const timer = setTimeout(stop, 20000);
+      try {
+        return await this.readMasteries(app.eventsConfig, controller.signal);
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+      }
     }
 
     activeMemberOptions(records = []) {
@@ -316,48 +332,58 @@
     }
 
     merge(rows) {
-      const oldByKey = new Map(this.cache.records.map(record => [record.key, record]));
-      const shown = { ...this.cache.shown };
-      const ignored = new Set(this.cache.ignored);
-      const policy = this.policy();
-      if (policy === 'unannounced') ignored.clear();
-      const records = rows.map(row => ({
+      this.cache.records = rows.map(row => ({
         key: String(row.key || '').trim(), detectedAt: String(row.detectedAt || ''),
         memberId: String(row.memberId || ''), member: String(row.member || ''), raUser: String(row.raUser || ''),
         gameId: String(row.gameId || ''), game: String(row.game || ''), console: String(row.console || ''), image: String(row.image || ''), memberImage: String(row.memberImage || ''),
         activity: String(row.activity || ''), time: row.time == null ? '' : String(row.time)
       })).filter(row => row.key && row.member && row.game);
-      for (const record of records) {
-        if (!oldByKey.has(record.key)) ignored.delete(record.key);
-      }
-      this.cache.records = records;
-      this.cache.shown = shown;
-      this.cache.ignored = [...ignored];
-      this.cache.policy = policy;
+    }
+
+    notificationAllowed(record) {
+      return app.notificationEnabled?.(app.merlinSettings.isRecruitment(record) ? 'recruits' : 'masterizations') !== false;
     }
 
     counts() {
-      const ignored = new Set(this.cache.ignored);
-      let announced = 0, skipped = 0;
+      let announced = 0, skipped = 0, pending = 0;
       for (const record of this.cache.records) {
-        if (app.merlinSettings?.isMemberHidden(record.memberId) || !this.isAfterHistoryCutoff(record)) continue;
-        if (this.cache.shown[record.key]) announced++;
-        else if (ignored.has(record.key)) skipped++;
-        else if (app.merlinSettings?.isRecruitment(record) && !app.merlinSettings.value.recruitsEnabled) skipped++;
+        const state = this.state(record);
+        if (state === 'Anunciada') announced++;
+        else if (state === 'Pendente') pending++;
+        else skipped++;
       }
-      const visibleCount = this.cache.records.filter(record => !app.merlinSettings?.isMemberHidden(record.memberId) && this.isAfterHistoryCutoff(record)).length;
-      return { announced, skipped, pending: visibleCount - announced - skipped };
+      return { announced, skipped, pending };
     }
 
     state(record) {
       if (this.cache.shown[record.key]) return 'Anunciada';
-      if (!this.isAfterHistoryCutoff(record)) return 'Anterior ao início atual';
-      if (this.cache.ignored.includes(record.key)) return 'Ignorada pela configuração';
+      const detectedAt = Date.parse(record.detectedAt);
+      if (!Number.isFinite(detectedAt)) return 'Data inválida';
+      if (detectedAt < firstOpenedAt) return 'Anterior ao início dos anúncios';
+      if (app.merlinSettings.isMemberHidden(record.memberId)) return 'Membro oculto';
+      if (!this.notificationAllowed(record)) return 'Desativada nas notificações';
       if (app.merlinSettings?.isRecruitment(record) && !app.merlinSettings.value.recruitsEnabled) return 'Desativada nas configurações do balão';
       return 'Pendente';
     }
 
     render() {
+      this.dirty = !app.tabVisible('merlin-fila');
+      if (this.dirty) return;
+      this.previewObserver?.disconnect();
+      if (typeof IntersectionObserver === 'function') {
+        this.previewObserver = new IntersectionObserver((entries, observer) => {
+          for (const { target, isIntersecting } of entries) {
+            if (!isIntersecting || !target.isConnected || !app.tabVisible('merlin-fila')) continue;
+            const record = target.parentElement._merlinRecord;
+            if (!record) continue;
+            observer.unobserve(target);
+            this.addPreviewImages(target, record);
+            if (target.classList.contains('image-size-auto')) {
+              app.fitImagesToText(target, target.querySelector('.mastery-text'));
+            }
+          }
+        }, { root: document.getElementById('pane-merlin-fila'), rootMargin: '400px 0px' });
+      }
       this.renderCollectorList();
       const counts = this.counts();
       const summary = document.createElement('p');
@@ -393,12 +419,12 @@
         fragment.append(empty);
       }
       this.list.replaceChildren(fragment);
-      this.fitAutoImages();
+      if (!this.previewObserver) this.fitAutoImages();
       this.updateControls();
     }
 
     renderCollectorList() {
-      if (!this.collectedList) return;
+      if (!this.collectedList || this.collectedList.hidden) return;
       const records = [...this.cache.records].sort((a, b) => (Date.parse(b.detectedAt) || 0) - (Date.parse(a.detectedAt) || 0));
       const shown = records.slice(0, MAX_COLLECTION_PREVIEW_ROWS);
       const table = document.createElement('table');
@@ -425,29 +451,42 @@
       this.collectedList.replaceChildren(summary, table);
     }
 
+    messageFor(record, includeImages = true) {
+      const settings = app.merlinSettings;
+      const text = app.merlinMessage.render(settings.templateFor(record), {
+        Membro: settings.memberName(record.memberId, record.member), Jogo: record.game,
+        Console: settings.consoleName(record.console), Tempo: record.time, Evento: record.activity
+      }, settings.value.timeFormat);
+      return {
+        text, images: includeImages ? settings.imageOptions(record) : [], displayOptions: settings.imageLayout(),
+        readingMs: settings.value.readingSeconds * 1000, mastery: true,
+        soundCategory: settings.isRecruitment(record) ? 'recruits' : 'masterizations'
+      };
+    }
+
     messagePreview(record) {
       const settings = app.merlinSettings;
       const layout = settings.imageLayout();
       const bubble = document.createElement('div');
       settings.applyBubbleColor(bubble, layout.bubbleColor);
-      const bubbleWidth = layout.bubbleWidth === 'auto' ? 'max' : layout.bubbleWidth;
-      bubble.className = `merlin-queue-preview mastery image-size-${layout.size} message-width-${bubbleWidth} mastery-text-${layout.fontSize} message-font-${layout.fontFamily} member-image-shape-${layout.memberShape}`;
-      bubble.style.setProperty('--message-width', `${bubbleWidth === 'max' ? 0 : bubbleWidth}px`);
-      for (const spec of settings.imageOptions(record)) {
+      bubble.className = `merlin-queue-preview mastery image-size-${layout.size} message-font-${layout.fontFamily} member-image-shape-${layout.memberShape}`;
+      const text = document.createElement('p');
+      text.className = 'mastery-text';
+      app.appendFormattedText(text, this.messageFor(record, false).text);
+      bubble.append(text);
+      if (this.previewObserver) this.previewObserver.observe(bubble);
+      else this.addPreviewImages(bubble, record);
+      return bubble;
+    }
+
+    addPreviewImages(bubble, record) {
+      for (const spec of app.merlinSettings.imageOptions(record)) {
         const image = document.createElement('img');
         image.className = `event-image ${spec.type}-image image-${spec.position}`;
         image.src = spec.url; image.alt = spec.alt; image.referrerPolicy = 'no-referrer';
         image.addEventListener('error', () => image.remove(), { once: true });
         bubble.append(image);
       }
-      const text = document.createElement('p');
-      text.className = 'mastery-text';
-      app.appendFormattedText(text, app.merlinMessage.render(settings.templateFor(record), {
-        Membro: settings.memberName(record.memberId, record.member), Jogo: record.game, Console: settings.consoleName(record.console),
-        Tempo: record.time, Evento: record.activity
-      }, settings.value.timeFormat));
-      bubble.append(text);
-      return bubble;
     }
 
     bindAnnouncementPreview(preview, record) {
@@ -476,6 +515,7 @@
         this.status.textContent = 'Ative os anúncios de recrutamento na aba Balão de conversa para apresentar esta mensagem.';
         return;
       }
+      if (!this.notificationAllowed(record)) { this.status.textContent = 'Notificação desativada.'; return; }
       const presenterId = this.selector.nextPresenter();
       if (!presenterId) {
         this.status.textContent = 'Selecione pelo menos um Agent para apresentar as masterizações.';
@@ -488,20 +528,10 @@
       this.selector.setBusy(true);
       this.updateControls();
       try {
-        const text = app.merlinMessage.render(settings.templateFor(record), {
-          Membro: settings.memberName(record.memberId, record.member), Jogo: record.game,
-          Console: settings.consoleName(record.console), Tempo: record.time, Evento: record.activity
-        }, settings.value.timeFormat);
-        const message = {
-          text, images: settings.imageOptions(record), displayOptions: settings.imageLayout(),
-          readingMs: settings.value.readingSeconds * 1000, mastery: true,
-          soundCategory: settings.isRecruitment(record) ? 'recruits' : 'masterizations'
-        };
+        const message = this.messageFor(record);
         this.status.textContent = `${this.selector.agentName(presenterId)} apresenta ${settings.memberName(record.memberId, record.member)} — ${record.game}`;
         const ok = await this.present(presenterId, 'evento', null, signal, [message], async () => {
-          this.cache.shown[record.key] = { at: new Date().toISOString() };
-          this.cache.ignored = this.cache.ignored.filter(key => key !== record.key);
-          this.save();
+          this.markShown(record);
           this.status.textContent = `Anunciada: ${settings.memberName(record.memberId, record.member)} — ${record.game}`;
           this.render();
         });
@@ -528,12 +558,11 @@
     clearHistory() {
       if (this.loading || this.running) return;
       try {
-        localStorage.removeItem(STORAGE_KEY);
         localStorage.removeItem('AssistenteLive.hallCatalog.v2');
         localStorage.removeItem('AssistenteLive.hallCatalog.v1');
       } catch {}
-      this.cache = { version: 1, initialized: false, syncedAt: 0, policy: this.policy(), historyCutoffAt: 0, resetAllPending: false, revision: '', catalog: null, records: [], shown: {}, ignored: [] };
-      this.applyHistoryPolicy(false, true);
+      this.cache = emptyCache(this.cache.shown);
+      this.save();
       this.deferAuto = false;
       app.merlinMessage.invalidateHallMemberImageCache();
       this.selector.merlinSettings.setPreviewRecords([]);
@@ -554,7 +583,7 @@
     async announcePending() {
       if (this.loading || this.running || this.selector.busy || this.selector.events?.running || !this.selector.presenterIds.length) return;
       const pending = this.cache.records
-        .filter(record => this.isAfterHistoryCutoff(record) && !app.merlinSettings.isMemberHidden(record.memberId) && (!app.merlinSettings.isRecruitment(record) || app.merlinSettings.value.recruitsEnabled) && this.state(record) === 'Pendente')
+        .filter(record => this.state(record) === 'Pendente')
         .sort((a, b) => (Date.parse(a.detectedAt) || 0) - (Date.parse(b.detectedAt) || 0));
       if (!pending.length) return;
       const signal = app.workController.signal;
@@ -567,17 +596,7 @@
       let completed = 0;
       try {
         const settings = app.merlinSettings;
-        const messages = pending.map(record => {
-          const text = app.merlinMessage.render(settings.templateFor(record), {
-            Membro: settings.memberName(record.memberId, record.member), Jogo: record.game, Console: settings.consoleName(record.console), Tempo: record.time,
-            Evento: record.activity
-          }, settings.value.timeFormat);
-          return {
-            text, images: settings.imageOptions(record), displayOptions: settings.imageLayout(),
-            readingMs: settings.value.readingSeconds * 1000, mastery: true,
-            soundCategory: settings.isRecruitment(record) ? 'recruits' : 'masterizations'
-          };
-        });
+        const messages = pending.map(record => this.messageFor(record));
         this.status.textContent = `Anunciando sequência de ${pending.length} masterização(ões), da mais antiga para a mais recente…`;
         for (let index = 0; index < messages.length; index++) {
           app.checkSignal(signal);
@@ -589,9 +608,7 @@
           const record = pending[index];
           this.status.textContent = `Masterização ${index + 1} de ${pending.length}: ${this.selector.agentName(presenterId)} apresenta ${settings.memberName(record.memberId, record.member)} — ${record.game}`;
           const ok = await this.present(presenterId, 'evento', null, signal, [messages[index]], async () => {
-            this.cache.shown[record.key] = { at: new Date().toISOString() };
-            this.cache.ignored = this.cache.ignored.filter(key => key !== record.key);
-            this.save();
+            this.markShown(record);
             completed++;
             this.status.textContent = `Anunciadas ${completed} de ${pending.length}: ${settings.memberName(record.memberId, record.member)} — ${record.game}`;
             this.render();

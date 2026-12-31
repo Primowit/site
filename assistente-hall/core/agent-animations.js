@@ -73,7 +73,6 @@
       this.previewStopButton = document.getElementById('agent-animation-preview-stop');
       this.list = document.getElementById('agent-animation-list');
       this.previewController = null;
-      this.previewPlayer = null;
       this.resetButton = document.getElementById('agent-animation-reset');
       this.messageModeInputs = [...document.querySelectorAll('input[name="agent-message-mode"]')];
       this.search.addEventListener('input', () => this.render());
@@ -102,11 +101,11 @@
       this.stopPreview();
       this.agentId = id;
       this.choices = normalize(app.agentAnimationChoices(id)) || cloneChoices(DEFAULT_CHOICES);
-      this.previewPlayer = this.agent() ? new app.AnimationPlayer(this.previewCanvas, this.agent()) : null;
-      this.render();
+      this.previewCanvas.getContext('2d').clearRect(0, 0, this.previewCanvas.width, this.previewCanvas.height);
     }
 
     render() {
+      if (!app.tabVisible('mascotes')) return;
       const agent = this.agent();
       const disabled = !agent || this.selector.busy;
       this.search.disabled = disabled;
@@ -118,6 +117,10 @@
       }
       if (!agent) { this.status.textContent = 'Selecione um Agent que carregou corretamente.'; return; }
       const query = this.search.value.trim().toLocaleLowerCase();
+      this.status.textContent = this.selector.agentName(this.agentId) + ' · uma opção aleatória de cada etapa será usada. A configuração é salva neste OBS.';
+      const signature = JSON.stringify([this.agentId, query, disabled, this.choices]);
+      if (signature === this.rendered) return;
+      this.rendered = signature;
       const names = this.names().filter(name => name.toLocaleLowerCase().includes(query));
       this.list.replaceChildren();
       for (const name of names) {
@@ -139,7 +142,6 @@
         hint.textContent = 'Nenhuma animação corresponde à busca.';
         this.list.append(hint);
       }
-      this.status.textContent = `${this.selector.agentName(this.agentId)} · uma opção aleatória de cada etapa será usada. A configuração é salva neste OBS.`;
     }
 
     toggleChoice(group, name) {
@@ -178,14 +180,15 @@
       if (!this.agent() || this.selector.busy) return;
       this.stopPreview();
       const controller = new AbortController();
+      const id = this.agentId;
       const player = new app.AnimationPlayer(this.previewCanvas, this.agent());
-      this.previewPlayer = player;
       this.previewController = controller;
       this.previewStopButton.disabled = false;
       this.previewName.textContent = label;
       try { await playback(controller.signal, player); }
       catch (error) { if (error.name !== 'AbortError') this.status.textContent = `Falha na prévia: ${error.message}`; }
       finally {
+        if (!this.selector.presenterIds.includes(id)) app.releaseSheet(player.agent);
         if (this.previewController === controller) {
           this.previewController = null;
           this.previewStopButton.disabled = true;
@@ -211,9 +214,9 @@
         let elapsed = false;
         const duration = app.wait(5000).then(() => { elapsed = true; });
         let index = Math.floor(Math.random() * messageOptions.length);
-        if (mode === 'loop') {
+        if (mode === 'loop' || messageOptions.length === 1) {
           const chosen = messageOptions[index];
-          while (!elapsed) await player.play(chosen, signal);
+          await player.repeat(chosen, () => !elapsed, signal);
         } else {
           while (!elapsed) {
             await player.play(messageOptions[index], signal);

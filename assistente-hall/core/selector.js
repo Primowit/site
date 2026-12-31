@@ -118,10 +118,16 @@
         this.update();
       });
       this.animationEditor = new app.AgentAnimationEditor(this);
-      this.animationEditor.render();
       document.getElementById('close-panel').addEventListener('click', () => this.close());
       document.addEventListener('keydown', event => {
         if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+        if (!this.panel.hidden && this.panel.dataset.mode === 'initial') {
+          if (event.key === 'F1' || event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+          return;
+        }
         if (event.key === 'F1') {
           event.preventDefault(); if (this.panel.hidden) this.open(); else this.close();
         } else if (event.key === 'Escape' && !this.panel.hidden) { event.preventDefault(); this.close(); }
@@ -135,28 +141,26 @@
       if (app.ConfigurationPanel) this.configurationPanel = app.configurationPanel = new app.ConfigurationPanel(this);
     }
     drawAgentThumbnail(entry, agent, thumbnail) {
-      const sprite = agent.definition.animations.RESTPOSE.frames[0].sprite;
-      if (entry.thumbnail) {
-        const { x, y, width, height } = entry.thumbnail;
-        const atlas = agent.definition.atlas;
-        thumbnail.width = width; thumbnail.height = height;
-        thumbnail.getContext('2d').drawImage(agent.image,
-          (sprite % atlas.columns) * atlas.frameWidth + x,
-          Math.floor(sprite / atlas.columns) * atlas.frameHeight + y,
-          width, height, 0, 0, width, height);
-      } else {
-        const player = new app.AnimationPlayer(thumbnail, agent);
-        player.draw(sprite);
-      }
+      const { x, y, width, height } = entry.thumbnail || {
+        x: 0, y: 0, width: agent.definition.width, height: agent.definition.height
+      };
+      thumbnail.width = width;
+      thumbnail.height = height;
+      thumbnail.getContext('2d').drawImage(agent.image, x, y, width, height, 0, 0, width, height);
     }
     addPresenterOption(entry) {
       if (this.presenterChecks.some(item => item.id === entry.id)) return;
       const presenterLabel = document.createElement('label');
-      presenterLabel.className = 'agent-presenter-option';
+      presenterLabel.className = 'agent-presenter-option setup-agent-card';
+      presenterLabel.title = this.agentName(entry.id);
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox'; checkbox.value = entry.id;
       checkbox.checked = this.presenterIds.includes(entry.id);
       const presenterName = document.createElement('span'); presenterName.textContent = this.agentName(entry.id);
+      const thumbnail = document.createElement('canvas');
+      thumbnail.setAttribute('aria-hidden', 'true');
+      const agent = this.loaded.get(entry.id);
+      if (agent) this.drawAgentThumbnail(entry, agent, thumbnail);
       checkbox.addEventListener('change', () => {
         const next = checkbox.checked
           ? [...this.presenterIds, entry.id]
@@ -167,12 +171,13 @@
           return;
         }
         this.presenterIds = this.catalog.filter(item => next.includes(item.id)).map(item => item.id);
+        if (!checkbox.checked) app.releaseSheet(this.loaded.get(entry.id));
         this.presenterIndex = 0;
         try { localStorage.setItem('AssistenteLive.presentationAgents.v1', JSON.stringify(this.presenterIds)); }
         catch { document.getElementById('storage-note').textContent = 'Escolha aplicada, mas não foi possível salvar os Agents que apresentam mensagens.'; }
         this.update();
       });
-      presenterLabel.append(checkbox, presenterName);
+      presenterLabel.append(checkbox, thumbnail, presenterName);
       this.presenterChecks.push({ id: entry.id, checkbox, name: presenterName, label: presenterLabel });
       this.sortPresenterOptions();
     }
@@ -197,6 +202,7 @@
       card.loadStatus.remove();
       this.drawAgentThumbnail(entry, agent, card.thumbnail);
       this.addPresenterOption(entry);
+      app.refreshSetupAgentCards?.();
       if (this.followPendingSelection && this.pendingSelected === entry.id) {
         this.selected = entry.id;
         card.radio.checked = true;
@@ -238,7 +244,7 @@
     agentWidth(id) {
       const entry = this.catalog.find(item => item.id === id);
       const width = Number(this.agentOverrides[id]?.width);
-      return Number.isFinite(width) && width >= 96 && width <= 400 ? width : entry?.displayWidth || 192;
+      return Number.isFinite(width) && width >= 96 && width <= 400 ? width : 344;
     }
     agentPosition(id) {
       const positions = ['bottom-left', 'bottom-center', 'bottom-right', 'center-left', 'center', 'center-right', 'top-left', 'top-center', 'top-right'];
@@ -275,6 +281,7 @@
       const presenter = this.presenterChecks.find(item => item.id === id);
       if (presenter) {
         presenter.name.textContent = this.agentName(id);
+        presenter.label.title = this.agentName(id);
         this.sortPresenterOptions();
       }
     }
@@ -286,8 +293,12 @@
       this.panel.hidden = false;
       this.events?.cancel();
       this.merlinPanel?.cancel();
-      if (this.tabs.active === 'merlin-fila') this.merlinPanel?.onOpen();
-      if (this.tabs.active === 'anuncios') this.events?.onOpen();
+      if (this.panel.dataset.mode && this.panel.dataset.mode !== 'expert') {
+        app.refreshSimplePanel?.();
+        this.panel.querySelector('.simple-panel button, .simple-panel input')?.focus();
+        return;
+      }
+      this.tabs.showActive();
       if (this.tabs.active !== 'mascotes') {
         document.getElementById(`tab-${this.tabs.active}`).focus();
         return;
@@ -296,6 +307,9 @@
       if (radio) radio.focus(); else document.getElementById('close-panel').focus();
     }
     close({ suppressPending = false } = {}) {
+      if (this.panel.dataset.mode === 'initial') return;
+      app.stopSetupConversation?.();
+      this.animationEditor.stopPreview();
       if (this.events?.auto && this.events.auto.input.value !== String(this.events.auto.minutes)) this.events.auto.change();
       this.panel.hidden = true; this.events?.auto?.resume();
       app.showStartupLoadingIfPending?.();
@@ -333,7 +347,7 @@
       this.testButton.disabled = this.busy || !entry;
       this.testButton.textContent = entry ? `Testar ${editedEntry.name}` : 'Testar Agent';
       this.animationEditor?.selectAgent(this.selected);
-      this.animationEditor?.render();
+      if (app.tabVisible('mascotes')) this.animationEditor?.render();
       if (this.events) this.events.update();
     }
     reportError(name) {

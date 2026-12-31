@@ -5,6 +5,7 @@
   const VERSION = 1;
   const WELCOME_DEFAULT = 'Olá! Seja bem-vindo(a) ao AssistenteHall.\nPressione F1 para abrir o menu.\nCaso esteja no OBS, abra pelo interagir.\n';
   const KEYS = [
+    'AssistenteLive.notificationCategories.v1',
     'AssistenteLive.activeTab',
     'AssistenteLive.agentOverrides.v1',
     'AssistenteLive.agentAnimationSequence.v1',
@@ -41,7 +42,7 @@
     'AssistenteLive.activeTab': 'configuracoes',
     'AssistenteLive.agentOverrides.v1': JSON.stringify(Object.fromEntries(
       ['merlin', 'clippy', 'bonzi', 'courtney', 'earl', 'genie', 'peedy', 'robby', 'rover', 'victor'].map(id => [id, {
-        width: 304,
+        width: 344,
         positions: id === 'merlin'
           ? ['bottom-left', 'top-left', 'bottom-right', 'top-right']
           : ['bottom-left', 'bottom-right', 'top-right', 'top-left']
@@ -60,9 +61,9 @@
       template: '{i}[{Evento}]{/i}\n{b}{Membro}{/b} platinou\n{Jogo} ({Console})\nem {Tempo}',
       recruitsEnabled: true,
       recruitsTemplate: '{i}[{Evento}]{/i}\n{b}{Membro}{/b} platinou\n{Jogo} ({Console})\nem {Tempo}',
-      timeFormat: 'dhm', historyPolicy: 'new-only', showGameImage: true, showMemberImage: true,
+      timeFormat: 'dhm', showGameImage: true, showMemberImage: true,
       memberPosition: 'left', gamePosition: 'right', imageSize: 'auto', memberImageShape: 'circle',
-      bubbleWidth: '800', fontSize: 'large', fontFamily: 'trebuchet', bubbleColor: '#fffdf5', readingSeconds: 10,
+      bubbleWidth: 1321, fontSize: 27, fontFamily: 'trebuchet', bubbleColor: '#fffdf5', readingSeconds: 10,
       soundSettings: {
         masterizations: { enabled: true, type: 'magic', volume: 100, customSoundData: '', customSoundName: '' },
         recruits: { enabled: true, type: 'arcade', volume: 100, customSoundData: '', customSoundName: '' },
@@ -93,6 +94,9 @@
   function validStoredValue(key, raw, selector) {
     if (raw === null) return true;
     if (typeof raw !== 'string' || raw.length > (key === 'AssistenteLive.merlinSettings.v1' ? 3000000 : 1000000)) return false;
+    if (key === 'AssistenteLive.notificationCategories.v1') {
+      try { const v = JSON.parse(raw); return isObject(v) && ['masterizations','recruits','announcements','localAnnouncements'].every(k => typeof v[k] === 'boolean'); } catch { return false; }
+    }
     if (key === 'AssistenteLive.activeTab') return TAB_NAMES.includes(raw) || raw === 'recrutas';
     if (key === 'AssistenteLive.messageExample') return EXAMPLES.includes(raw);
     if (key === 'AssistenteLive.welcomeEnabled.v1') return raw === 'true' || raw === 'false';

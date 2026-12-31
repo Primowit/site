@@ -23,15 +23,14 @@
     recruitsEnabled: true,
     recruitsTemplate: '{i}[{Evento}]{/i}\n{b}{Membro}{/b} platinou\n{Jogo} ({Console})\nem {Tempo}',
     timeFormat: 'dhm',
-    historyPolicy: 'new-only',
     showGameImage: true,
     showMemberImage: true,
     memberPosition: 'left',
     gamePosition: 'right',
     imageSize: 'auto',
     memberImageShape: 'circle',
-    bubbleWidth: '800',
-    fontSize: 'large',
+    bubbleWidth: 1321,
+    fontSize: 27,
     fontFamily: 'trebuchet',
     bubbleColor: '#fffdf5',
     readingSeconds: 10,
@@ -46,13 +45,23 @@
     Evento: 'Recrutamento — tornou-se membro do Hall', memberImage: '', image: ''
   };
   const TIME_FORMATS = new Set(['human', 'dhm', 'hms', 'seconds']);
-  const HISTORY_POLICIES = new Set(['new-only', 'unannounced']);
   const IMAGE_POSITIONS = new Set(['left', 'right']);
   const IMAGE_SIZES = new Set(['small', 'medium', 'large', 'auto']);
-  const BUBBLE_WIDTHS = new Set(['320', '400', '480', '640', '800', '1000', '1200', 'max']);
   const MEMBER_IMAGE_SHAPES = new Set(['square', 'circle']);
-  const FONT_SIZES = new Set(['small', 'medium', 'large', 'xlarge']);
   const FONT_FAMILIES = new Set(['arial', 'verdana', 'trebuchet', 'georgia', 'courier']);
+
+  const sizeControls = {
+    fontSize: { id: 'merlin-font-size', min: 12, max: 48 },
+    bubbleWidth: { id: 'merlin-bubble-width', min: 320, max: 1920 }
+  };
+  const legacyFonts = new Map([['small', 16], ['medium', 20], ['large', 24], ['xlarge', 30]]);
+  function readSize(key, raw) {
+    if (key === 'fontSize' && legacyFonts.has(raw)) return legacyFonts.get(raw);
+    if (key === 'bubbleWidth' && (raw === 'auto' || raw === 'max')) return 'max';
+    const { min, max } = sizeControls[key];
+    const value = Number(raw);
+    return Number.isInteger(value) && value >= min && value <= max ? value : DEFAULTS[key];
+  }
 
   function formatTime(seconds, format) {
     if (seconds == null || String(seconds).trim() === '') return 'tempo não informado';
@@ -171,13 +180,10 @@
       this.readingTimeInput = document.getElementById('merlin-reading-seconds');
       this.soundCards = new Map([...document.querySelectorAll('[data-sound-category]')].map(card => [card.dataset.soundCategory, card]));
       this.timeFormats = [...document.querySelectorAll('input[name="merlin-time-format"]')];
-      this.historyPolicies = [...document.querySelectorAll('input[name="merlin-history-policy"]')];
       this.memberPositions = [...document.querySelectorAll('input[name="merlin-member-position"]')];
       this.gamePositions = [...document.querySelectorAll('input[name="merlin-game-position"]')];
       this.imageSizes = [...document.querySelectorAll('input[name="merlin-image-size"]')];
-      this.bubbleWidths = [...document.querySelectorAll('input[name="merlin-bubble-width"]')];
       this.memberImageShapes = [...document.querySelectorAll('input[name="merlin-member-image-shape"]')];
-      this.fontSizes = [...document.querySelectorAll('input[name="merlin-font-size"]')];
       this.fontFamilies = [...document.querySelectorAll('input[name="merlin-font-family"]')];
       this.consoleList = document.getElementById('console-name-list');
       this.availableConsoles = null;
@@ -204,6 +210,18 @@
       this.previewRecord = EMPTY_PREVIEW;
       this.previewKey = '';
       this.value = this.load();
+      // Ao mudar de coluna, a altura do texto pode mudar junto com a largura.
+      if (typeof ResizeObserver === 'function') {
+        let previewWidth = 0;
+        new ResizeObserver(([entry]) => {
+          const width = entry.contentRect.width;
+          if (width === previewWidth) return;
+          previewWidth = width;
+          if (width && this.value.imageSize === 'auto') {
+            app.fitImagesToText(this.previewBubble, this.preview);
+          }
+        }).observe(this.previewControl);
+      }
       this.template.value = this.value.template;
       this.recruitsEnabledInput.checked = this.value.recruitsEnabled;
       this.recruitsTemplateInput.value = this.value.recruitsTemplate;
@@ -226,13 +244,10 @@
       this.readingTimeInput.value = String(this.value.readingSeconds);
       for (const category of SOUND_CATEGORIES) this.syncSoundCard(category);
       for (const option of this.timeFormats) option.checked = option.value === this.value.timeFormat;
-      for (const option of this.historyPolicies) option.checked = option.value === this.value.historyPolicy;
       for (const option of this.memberPositions) option.checked = option.value === this.value.memberPosition;
       for (const option of this.gamePositions) option.checked = option.value === this.value.gamePosition;
       for (const option of this.imageSizes) option.checked = option.value === this.value.imageSize;
-      for (const option of this.bubbleWidths) option.checked = option.value === this.value.bubbleWidth;
       for (const option of this.memberImageShapes) option.checked = option.value === this.value.memberImageShape;
-      for (const option of this.fontSizes) option.checked = option.value === this.value.fontSize;
       for (const option of this.fontFamilies) option.checked = option.value === this.value.fontFamily;
       this.showGameImage.checked = this.value.showGameImage;
       this.showMemberImage.checked = this.value.showMemberImage;
@@ -296,16 +311,12 @@
           }).finally(() => { testButton.disabled = false; });
         });
       }
-      for (const option of [...this.timeFormats, ...this.memberPositions, ...this.gamePositions, ...this.imageSizes, ...this.memberImageShapes, ...this.fontSizes, ...this.fontFamilies, this.showGameImage, this.showMemberImage]) option.addEventListener('change', () => this.save());
-      for (const option of this.historyPolicies) option.addEventListener('change', () => {
-        this.save({ refreshPanels: false });
-        this.selector.merlinPanel?.applyHistoryPolicy(true, true);
-      });
-      for (const option of this.bubbleWidths) option.addEventListener('change', () => {
-        this.save({ refreshPanels: false });
-        app.eventsPanel?.renderEvents();
-        this.selector.merlinPanel?.refreshPreviewWidths();
-      });
+      for (const option of [...this.timeFormats, ...this.memberPositions, ...this.gamePositions, ...this.imageSizes, ...this.memberImageShapes, ...this.fontFamilies, this.showGameImage, this.showMemberImage]) option.addEventListener('change', () => this.save());
+      for (const [key, { id }] of Object.entries(sizeControls)) {
+        const input = document.getElementById(id);
+        this.bindSizeSlider(key, input, input.nextElementSibling);
+      }
+      this.applyMessageSizes();
       this.previewControl.addEventListener('click', () => this.nextPreview());
       this.previewControl.addEventListener('keydown', event => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -357,15 +368,14 @@
           recruitsEnabled: typeof saved.recruitsEnabled === 'boolean' ? saved.recruitsEnabled : DEFAULTS.recruitsEnabled,
           recruitsTemplate: typeof saved.recruitsTemplate === 'string' ? saved.recruitsTemplate.slice(0, 500) : DEFAULTS.recruitsTemplate,
           timeFormat: TIME_FORMATS.has(saved.timeFormat) ? saved.timeFormat : DEFAULTS.timeFormat,
-          historyPolicy: HISTORY_POLICIES.has(saved.historyPolicy) ? saved.historyPolicy : DEFAULTS.historyPolicy,
           showGameImage: typeof saved.showGameImage === 'boolean' ? saved.showGameImage : DEFAULTS.showGameImage,
           showMemberImage: typeof saved.showMemberImage === 'boolean' ? saved.showMemberImage : DEFAULTS.showMemberImage,
           memberPosition: IMAGE_POSITIONS.has(saved.memberPosition) ? saved.memberPosition : IMAGE_POSITIONS.has(saved.imagePosition) ? saved.imagePosition : DEFAULTS.memberPosition,
           gamePosition: IMAGE_POSITIONS.has(saved.gamePosition) ? saved.gamePosition : IMAGE_POSITIONS.has(saved.imagePosition) ? saved.imagePosition : DEFAULTS.gamePosition,
           imageSize: IMAGE_SIZES.has(saved.imageSize) ? saved.imageSize : DEFAULTS.imageSize,
           memberImageShape: MEMBER_IMAGE_SHAPES.has(saved.memberImageShape) ? saved.memberImageShape : DEFAULTS.memberImageShape,
-          bubbleWidth: String(saved.bubbleWidth) === 'auto' ? 'max' : BUBBLE_WIDTHS.has(String(saved.bubbleWidth)) ? String(saved.bubbleWidth) : DEFAULTS.bubbleWidth,
-          fontSize: FONT_SIZES.has(saved.fontSize) ? saved.fontSize : DEFAULTS.fontSize,
+          bubbleWidth: readSize('bubbleWidth', saved.bubbleWidth),
+          fontSize: readSize('fontSize', saved.fontSize),
           fontFamily: FONT_FAMILIES.has(saved.fontFamily) ? saved.fontFamily : DEFAULTS.fontFamily,
           bubbleColor: this.normalizeBubbleColor(saved.bubbleColor) || DEFAULTS.bubbleColor,
           readingSeconds: Number.isInteger(saved.readingSeconds) && saved.readingSeconds >= 3 && saved.readingSeconds <= 120 ? saved.readingSeconds : DEFAULTS.readingSeconds,
@@ -382,6 +392,45 @@
         return { ...DEFAULTS, soundSettings: defaultSoundSettings() };
       }
     }
+    applyMessageSizes() {
+      // As prévias e o balão da live herdam as mesmas medidas.
+      const style = document.documentElement.style;
+      style.setProperty('--mastery-font-size', this.value.fontSize + 'px');
+      style.setProperty('--message-width', this.value.bubbleWidth === 'max' ? '100vw' : this.value.bubbleWidth + 'px');
+    }
+
+    bindSizeSlider(key, input, output) {
+      const { id, min, max } = sizeControls[key];
+      input.min = min;
+      input.max = max;
+      input.step = 1;
+      // Perfis antigos com largura automática mantêm a regra até o primeiro ajuste.
+      input.value = this.value[key] === 'max' ? window.innerWidth - 48 : this.value[key];
+      const expert = document.getElementById(id);
+      const describe = (range, label) => {
+        label.textContent = range.value + ' px';
+        range.setAttribute('aria-valuetext', label.textContent);
+      };
+      describe(input, output);
+      input.addEventListener('input', () => {
+        this.value[key] = input.valueAsNumber;
+        describe(input, output);
+        if (expert !== input) {
+          expert.value = input.value;
+          describe(expert, expert.nextElementSibling);
+        }
+        this.applyMessageSizes();
+        if (expert === input && this.value.imageSize === 'auto') {
+          app.fitImagesToText(this.previewBubble, this.preview);
+        }
+      });
+      input.addEventListener('change', () => {
+        this.save({ refreshPanels: false });
+        // A fila recalcula as imagens quando voltar a ficar visível.
+        app.merlinPanel?.render();
+      });
+    }
+
     save({ refreshPanels = true } = {}) {
       const soundSettings = Object.fromEntries(SOUND_CATEGORIES.map(category => {
         const card = this.soundCards.get(category);
@@ -399,15 +448,14 @@
         recruitsEnabled: this.recruitsEnabledInput.checked,
         recruitsTemplate: this.recruitsTemplateInput.value.slice(0, 500),
         timeFormat: TIME_FORMATS.has(this.selected(this.timeFormats)) ? this.selected(this.timeFormats) : DEFAULTS.timeFormat,
-        historyPolicy: HISTORY_POLICIES.has(this.selected(this.historyPolicies)) ? this.selected(this.historyPolicies) : DEFAULTS.historyPolicy,
         showGameImage: this.showGameImage.checked,
         showMemberImage: this.showMemberImage.checked,
         memberPosition: IMAGE_POSITIONS.has(this.selected(this.memberPositions)) ? this.selected(this.memberPositions) : DEFAULTS.memberPosition,
         gamePosition: IMAGE_POSITIONS.has(this.selected(this.gamePositions)) ? this.selected(this.gamePositions) : DEFAULTS.gamePosition,
         imageSize: IMAGE_SIZES.has(this.selected(this.imageSizes)) ? this.selected(this.imageSizes) : DEFAULTS.imageSize,
         memberImageShape: MEMBER_IMAGE_SHAPES.has(this.selected(this.memberImageShapes)) ? this.selected(this.memberImageShapes) : DEFAULTS.memberImageShape,
-        bubbleWidth: BUBBLE_WIDTHS.has(this.selected(this.bubbleWidths)) ? this.selected(this.bubbleWidths) : DEFAULTS.bubbleWidth,
-        fontSize: FONT_SIZES.has(this.selected(this.fontSizes)) ? this.selected(this.fontSizes) : DEFAULTS.fontSize,
+        bubbleWidth: this.value.bubbleWidth,
+        fontSize: this.value.fontSize,
         fontFamily: FONT_FAMILIES.has(this.selected(this.fontFamilies)) ? this.selected(this.fontFamilies) : DEFAULTS.fontFamily,
         bubbleColor: this.normalizeBubbleColor(this.bubbleColorHex.value) || this.value.bubbleColor || DEFAULTS.bubbleColor,
         readingSeconds: Number.isInteger(Number(this.readingTimeInput.value)) && Number(this.readingTimeInput.value) >= 3 && Number(this.readingTimeInput.value) <= 120
@@ -428,7 +476,7 @@
       this.refreshPreview();
       if (refreshPanels) {
         app.eventsPanel?.renderEvents();
-        this.selector.merlinPanel?.render();
+        app.merlinPanel?.render();
       }
     }
     isRecruitment(record) { return /^recrutamento\b/i.test(String(record?.activity || '').trim()); }
@@ -497,7 +545,14 @@
     isMemberHidden(memberId) {
       return String(this.value.memberNames?.[String(memberId || '')] || '').includes('*');
     }
+    showTab(name) {
+      if (name === 'console') this.setAvailableConsoles(this.consoleSource || []);
+      if (name === 'membros') this.setAvailableMembers(this.memberSource || []);
+      if (name === 'merlin') this.setPreviewRecords(this.previewSource || []);
+    }
     setAvailableConsoles(values) {
+      this.consoleSource = values;
+      if (!app.tabVisible('console')) return;
       const consoles = [...new Set(values.map(value => String(value || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
       if (Array.isArray(this.availableConsoles) && consoles.length === this.availableConsoles.length && consoles.every((name, index) => name === this.availableConsoles[index])) return;
       this.availableConsoles = consoles;
@@ -519,7 +574,7 @@
         input.addEventListener('input', () => {
           this.value.consoleNames[consoleName] = input.value.slice(0, 100);
           this.save({ refreshPanels: false });
-          app.merlinPanel?.refreshNamePreviews();
+          app.merlinPanel?.render();
         });
         label.append(caption, input); fragment.append(label);
       }
@@ -527,6 +582,8 @@
       this.refreshPreview();
     }
     setAvailableMembers(values) {
+      this.memberSource = values;
+      if (!app.tabVisible('membros')) return;
       const members = [...new Map(values.map(value => [String(value.memberId || ''), { id: String(value.memberId || ''), name: String(value.member || '').trim() }]).filter(([id, member]) => id && member.name)).values()]
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
       if (Array.isArray(this.availableMembers) && members.length === this.availableMembers.length && members.every((member, index) => member.id === this.availableMembers[index].id && member.name === this.availableMembers[index].name)) return;
@@ -543,11 +600,9 @@
         input.value = this.value.memberNames[member.id] || ''; input.placeholder = member.name;
         input.setAttribute('aria-label', `Nome personalizado ou * para ocultar ${member.name}`);
         input.addEventListener('input', () => {
-          const wasHidden = this.isMemberHidden(member.id);
           this.value.memberNames[member.id] = input.value.slice(0, 100);
           this.save({ refreshPanels: false });
-          if (wasHidden !== this.isMemberHidden(member.id)) app.merlinPanel?.render();
-          else app.merlinPanel?.refreshNamePreviews({ memberId: member.id });
+          app.merlinPanel?.render();
         });
         label.append(caption, input); fragment.append(label);
       }
@@ -565,6 +620,8 @@
     }
     imageLayout() { return { size: this.value.imageSize, memberShape: this.value.memberImageShape, bubbleWidth: this.value.bubbleWidth, fontSize: this.value.fontSize, fontFamily: this.value.fontFamily, bubbleColor: this.value.bubbleColor }; }
     setPreviewRecords(records) {
+      this.previewSource = records;
+      if (!app.tabVisible('merlin')) return;
       const masteryRecords = [];
       const recruitRecords = [];
       for (const record of records) {
@@ -606,6 +663,7 @@
       this.refreshPreview();
     }
     refreshPreview() {
+      if (!app.tabVisible('merlin')) return;
       this.applyBubbleColor(this.previewBubble);
       const template = this.currentMessageType === 'recruit' ? this.recruitsTemplateInput.value : this.template.value;
       const previewText = this.previewRecords.length
@@ -619,11 +677,6 @@
       app.appendFormattedText(this.preview, previewText);
       this.previewBubble.classList.remove('image-size-small', 'image-size-medium', 'image-size-large', 'image-size-auto');
       this.previewBubble.classList.add(`image-size-${this.value.imageSize}`);
-      this.previewBubble.classList.remove('message-width-auto', 'message-width-320', 'message-width-400', 'message-width-480', 'message-width-640', 'message-width-800', 'message-width-1000', 'message-width-1200', 'message-width-max');
-      this.previewBubble.classList.add(`message-width-${this.value.bubbleWidth}`);
-      this.previewBubble.style.setProperty('--message-width', `${this.value.bubbleWidth === 'max' ? 0 : this.value.bubbleWidth}px`);
-      this.previewBubble.classList.remove('mastery-text-small', 'mastery-text-medium', 'mastery-text-large', 'mastery-text-xlarge');
-      this.previewBubble.classList.add(`mastery-text-${this.value.fontSize}`);
       this.previewBubble.classList.remove('message-font-arial', 'message-font-verdana', 'message-font-trebuchet', 'message-font-georgia', 'message-font-courier');
       this.previewBubble.classList.add(`message-font-${this.value.fontFamily}`);
       this.previewBubble.classList.remove('member-image-shape-square', 'member-image-shape-circle');
@@ -648,4 +701,3 @@
   };
   app.merlinMessage = { ...app.merlinMessage, hallMemberPicture };
 })();
-

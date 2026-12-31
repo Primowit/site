@@ -70,6 +70,7 @@
     async tick(epoch) {
       if (epoch !== this.epoch || this.paused || !this.minutes) return;
       this.timer = null;
+      if (app.notificationEnabled?.('announcements') === false) { this.schedule(); return; }
       if (this.panel.selector.busy || this.panel.syncing || this.panel.loading || this.panel.running) { this.schedule(3000); return; }
       const signal = app.workController.signal;
       this.panel.selector.setBusy(true);

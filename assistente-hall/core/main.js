@@ -79,12 +79,11 @@
         app.currentPresenterId = id;
         canvas.setAttribute('aria-label', app.currentAgent);
         // Escala fixa por personagem, aplicada ao quadro inteiro durante todo o ciclo.
-        const entry = catalog.find(item => item.id === id);
         stage.style.setProperty('--agent-width', `${selector.agentWidth(id)}px`);
         stage.dataset.position = selector.presentationPosition(id);
-        await app.wait(800, signal);
-        if (event && !app.eventInWindow(event)) return true;
         const player = new app.AnimationPlayer(canvas, agent);
+        await Promise.all([app.wait(800, signal), player.prepare(signal)]);
+        if (event && !app.eventInWindow(event)) return true;
         const presentation = new app.Presentation(player, stage, bubble, app.agentAnimationChoices(id), app.agentMessageAnimationMode());
         const message = messageOverride || (event ? app.makeEventMessage(event) : app.makeMessage(example, app.currentAgent));
         const sequence = Array.isArray(message) ? message : null;
@@ -98,6 +97,7 @@
         console.error('AssistenteHall: falha na apresentação.', error);
       } finally {
         stage.hidden = true; bubble.hidden = true;
+        if (!selector.presenterIds.includes(id)) app.releaseSheet(agent);
         busy = false; selector.setBusy(false);
         if (example !== 'evento' && !signal.aborted) selector.events?.auto?.schedule();
       }
@@ -108,6 +108,7 @@
     const eventsPanel = app.eventsPanel = new app.EventsPanel(selector, present);
     new app.AutomaticEvents(eventsPanel);
     app.merlinPanel = new app.MerlinPanel(selector, present);
+    app.installPanelModes?.(selector);
     app.state = 'ready';
     if (!selector.selected) { app.state = 'error'; selector.open(); }
     void Promise.all(catalog.filter(entry => !loaded.has(entry.id)).map(async entry => {
@@ -115,16 +116,23 @@
       if (agent) selector.agentLoaded(entry, agent);
       else selector.agentLoadFailed(entry);
     })).then(async () => {
+      app.merlinPanel.processPending();
       let enabled = true;
-      let welcome = 'Olá! Seja bem-vindo(a) à live. Pressione F1 para abrir o menu.';
+      let welcome = document.documentElement.classList.contains('embedded')
+        ? 'Olá! Seja bem-vindo(a) à live.'
+        : 'Olá! Seja bem-vindo(a) à live. Pressione F1 para abrir o menu.';
       try {
         enabled = localStorage.getItem('AssistenteLive.welcomeEnabled.v1') !== 'false';
         welcome = localStorage.getItem('AssistenteLive.welcomeMessage.v1') ?? welcome;
       } catch {}
-      welcome = String(welcome).trim() || 'Olá! Seja bem-vindo(a) à live. Pressione F1 para abrir o menu.';
-      if (!enabled || !selector.panel.hidden) return;
+      welcome = String(welcome).trim() || 'Olá! Seja bem-vindo(a) à live.';
+      if (document.documentElement.classList.contains('embedded')) {
+        welcome = welcome.replace(/\s*Pressione F1 para abrir o menu\.?/gi, '')
+          .replace(/\s*Caso esteja no OBS, abra pelo interagir\.?/gi, '').trim();
+      }
+      if (!enabled || !selector.panel.hidden || app.setupWelcomeShown) return;
       try { await app.wait(500, app.workController.signal); } catch { return; }
-      if (!selector.panel.hidden || app.state !== 'ready') return;
+      if (!selector.panel.hidden || app.state !== 'ready' || app.setupWelcomeShown) return;
       const presenterId = loaded.has(selector.selected) ? selector.selected : catalog.find(entry => loaded.has(entry.id))?.id;
       if (!presenterId) return;
       const readingMs = Math.max(5000, Math.min(15000, Math.ceil(welcome.length / 18) * 1000));

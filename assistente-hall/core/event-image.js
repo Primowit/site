@@ -67,10 +67,13 @@
 
       // Each pass remeasures after the image width changes the text wrapping.
       // Keep the source aspect ratio and leave a usable column for the message.
+      let lastHeight;
       for (let pass = 0; pass < 8; pass += 1) {
         const textHeight = text.getBoundingClientRect().height;
         if (textHeight <= 0) return 'hidden';
         const targetHeight = Math.ceil(Math.min(maxSize, Math.max(32, textHeight)));
+        if (targetHeight === lastHeight) break;
+        lastHeight = targetHeight;
         const style = getComputedStyle(container);
         const innerWidth = Math.max(0, container.clientWidth
           - parseFloat(style.paddingLeft || 0) - parseFloat(style.paddingRight || 0));

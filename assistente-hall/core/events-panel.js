@@ -145,7 +145,7 @@
         this.update();
       });
       selector.events = this;
-      this.setActiveEvents([]);
+      this.lastRemoteSync = null;
       this.update(); this.startBackgroundSync();
     }
 
@@ -204,6 +204,7 @@
       this.persistLocalAnnouncements();
       this.resetLocalEditor();
       this.setActiveEvents(this.remoteEvents);
+      this.renderLocalAnnouncements();
       this.localStatus.textContent = index >= 0 ? 'Anúncio local atualizado.' : 'Anúncio local adicionado.';
     }
 
@@ -237,14 +238,12 @@
     }
 
     updateLocalEditorPreview() {
+      if (!app.tabVisible('anuncios-locais')) return;
       if (!this.localEditorPreview) return;
       const layout = app.merlinSettings?.imageLayout?.() || {};
-      const bubbleWidth = layout.bubbleWidth === 'auto' ? 'max' : layout.bubbleWidth || 'max';
       const size = ['small', 'medium', 'large', 'auto'].includes(layout.size) ? layout.size : 'medium';
-      const fontSize = ['small', 'medium', 'large', 'xlarge'].includes(layout.fontSize) ? layout.fontSize : 'medium';
       const fontFamily = ['arial', 'verdana', 'trebuchet', 'georgia', 'courier'].includes(layout.fontFamily) ? layout.fontFamily : 'arial';
-      this.localEditorPreview.className = `event-announcement-preview image-${this.localImagePosition} image-size-${size} message-width-${bubbleWidth} mastery-text-${fontSize} message-font-${fontFamily}`;
-      this.localEditorPreview.style.setProperty('--message-width', `${bubbleWidth === 'max' ? 0 : bubbleWidth}px`);
+      this.localEditorPreview.className = `event-announcement-preview image-${this.localImagePosition} image-size-${size} message-font-${fontFamily}`;
       app.merlinSettings?.applyBubbleColor?.(this.localEditorPreview, layout.bubbleColor);
       const message = this.localMessageInput.value.trim();
       this.localEditorPreviewMessage.replaceChildren();
@@ -278,6 +277,7 @@
       this.saveSelection(); this.persistLocalAnnouncements();
       if (this.editingLocalId === id) this.resetLocalEditor();
       this.setActiveEvents(this.remoteEvents);
+      this.renderLocalAnnouncements();
       this.localStatus.textContent = 'Anúncio local excluído.';
     }
 
@@ -316,8 +316,10 @@
     }
 
     setActiveEvents(events) {
+      if (events !== this.remoteEvents) this.lastRemoteSync = Date.now();
       this.remoteEvents = events.filter(event => event.source !== 'local');
       this.activeEvents = this.remoteEvents;
+      const knownCount = this.knownKeys.size;
       for (const event of this.activeEvents) {
         const key = eventKey(event);
         if (!this.knownKeys.has(key)) {
@@ -326,9 +328,10 @@
         }
         this.knownKeys.add(key);
       }
-      this.saveSelection();
+      if (this.knownKeys.size !== knownCount) this.saveSelection();
       this.renderEvents();
       this.update();
+      document.dispatchEvent(new Event('hall-preview-updated'));
     }
 
     setSelection(keys) {
@@ -341,11 +344,11 @@
     }
 
     selectedEvents() {
-      return this.activeEvents.filter(event => this.selectedKeys.has(eventKey(event)));
+      return this.activeEvents.filter(event => this.selectedKeys.has(eventKey(event)) && app.notificationEnabled?.('announcements') !== false);
     }
 
     selectedLocalEvents() {
-      return this.localEvents.filter(event => this.selectedKeys.has(eventKey(event)));
+      return this.localEvents.filter(event => this.selectedKeys.has(eventKey(event)) && app.notificationEnabled?.('localAnnouncements') !== false);
     }
 
     bindAnnouncementPreview(preview, eventFactory) {
@@ -382,6 +385,7 @@
     }
 
     renderEvents() {
+      if (!app.tabVisible('anuncios')) return;
       const fragment = document.createDocumentFragment();
       const groups = [
         { key: 'created', title: 'Anúncios criados', empty: 'Nenhum anúncio criado está ativo.' },
@@ -410,9 +414,7 @@
         const preview = document.createElement('div');
         this.bindAnnouncementPreview(preview, () => event);
         app.merlinSettings?.applyBubbleColor?.(preview, layout.bubbleColor);
-        const bubbleWidth = layout.bubbleWidth === 'auto' ? 'max' : layout.bubbleWidth || 'max';
-        preview.className = `event-announcement-preview image-${this.imagePosition} image-size-${layout.size || 'medium'} message-width-${bubbleWidth} mastery-text-${layout.fontSize || 'medium'} message-font-${layout.fontFamily || 'arial'}`;
-        preview.style.setProperty('--message-width', `${bubbleWidth === 'max' ? 0 : bubbleWidth}px`);
+        preview.className = `event-announcement-preview image-${this.imagePosition} image-size-${layout.size || 'medium'} message-font-${layout.fontFamily || 'arial'}`;
         if (event.imageUrl || event.imageUrls?.length) {
           const image = document.createElement('img'); image.className = 'event-announcement-image';
           const sources = event.imageUrls?.length ? event.imageUrls : [event.imageUrl];
@@ -429,12 +431,11 @@
         }
       }
       this.list.replaceChildren(fragment);
-      this.renderLocalAnnouncements();
       this.fitAutoImages();
     }
 
     renderLocalAnnouncements() {
-      if (!this.localList) return;
+      if (!this.localList || !app.tabVisible('anuncios-locais')) return;
       const fragment = document.createDocumentFragment();
       const selected = this.localEvents.filter(event => this.selectedKeys.has(eventKey(event))).length;
       this.localCount.textContent = `${this.localEvents.length} anúncio(s) local(is) · ${selected} selecionado(s).`;
@@ -452,15 +453,13 @@
         input.setAttribute('aria-label', `Incluir mensagem: ${event.message.slice(0, 80)}`);
         input.addEventListener('change', () => {
           if (input.checked) this.selectedKeys.add(key); else this.selectedKeys.delete(key);
-          this.saveSelection(); this.renderEvents(); this.update(); this.updateStatusCount();
+          this.saveSelection(); this.renderLocalAnnouncements(); this.update(); this.updateStatusCount();
         });
         label.append(input); card.append(label);
         const preview = document.createElement('div');
         this.bindAnnouncementPreview(preview, () => event);
         app.merlinSettings?.applyBubbleColor?.(preview, layout.bubbleColor);
-        const bubbleWidth = layout.bubbleWidth === 'auto' ? 'max' : layout.bubbleWidth || 'max';
-        preview.className = `event-announcement-preview image-${this.localImagePosition} image-size-${layout.size || 'medium'} message-width-${bubbleWidth} mastery-text-${layout.fontSize || 'medium'} message-font-${layout.fontFamily || 'arial'}`;
-        preview.style.setProperty('--message-width', `${bubbleWidth === 'max' ? 0 : bubbleWidth}px`);
+        preview.className = `event-announcement-preview image-${this.localImagePosition} image-size-${layout.size || 'medium'} message-font-${layout.fontFamily || 'arial'}`;
         if (event.imageUrl) {
           const image = document.createElement('img'); image.className = 'event-announcement-image';
           image.src = event.imageUrl; image.alt = ''; image.referrerPolicy = 'no-referrer';
@@ -489,36 +488,47 @@
       this.fitAutoImages();
     }
 
-    onOpen() { this.fitAutoImages(); this.updateLocalEditorPreview(); }
+    onOpen() {
+      if (app.tabVisible('anuncios')) {
+        this.renderEvents();
+        void this.refreshIfNeeded();
+      }
+      else { this.renderLocalAnnouncements(); this.updateLocalEditorPreview(); }
+    }
 
     fitAutoImages() {
       if (app.merlinSettings?.imageLayout?.().size !== 'auto') return;
-      for (const list of [this.list, this.localList]) {
-        for (const preview of list.querySelectorAll('.event-announcement-preview.image-size-auto')) {
-          app.fitImagesToText(preview, preview.querySelector('.event-announcement-text'), '.event-announcement-image');
-        }
+      const list = app.tabVisible('anuncios') ? this.list : this.localList;
+      for (const preview of list.querySelectorAll('.event-announcement-preview.image-size-auto')) {
+        app.fitImagesToText(preview, preview.querySelector('.event-announcement-text'), '.event-announcement-image');
       }
     }
 
     startBackgroundSync() {
-      const refresh = async () => {
-        if (this.selector.busy || this.loading || this.running || this.syncing) return;
-        this.syncing = true;
-        this.update();
-        const controller = new AbortController();
-        const signal = controller.signal;
-        try {
-          const events = await app.loadAnnouncements(signal);
-          this.setActiveEvents(events);
-          this.status.textContent = events.length
-            ? `Lista atualizada em segundo plano: ${events.length} mensagem(ns) ativa(s) · ${this.selectedEvents().length} selecionada(s).`
-            : 'Lista atualizada em segundo plano: nenhum anúncio ativo.';
-        } catch (error) {
-          if (error.name !== 'AbortError') this.status.textContent = `Atualização dos anúncios falhou: ${error.message}`;
-        } finally { this.syncing = false; this.update(); }
-      };
-      void refresh();
-      this.syncTimer = setInterval(() => { void refresh(); }, 60000);
+      this.syncTimer = setInterval(() => {
+        if (app.tabVisible('anuncios')) void this.refreshIfNeeded();
+      }, 60000);
+    }
+
+    async refreshIfNeeded() {
+      if (this.lastRemoteSync != null && Date.now() - this.lastRemoteSync < 30000) {
+        this.updateStatusCount();
+        return;
+      }
+      if (this.selector.busy || this.loading || this.running || this.syncing) return;
+      this.syncing = true;
+      this.update();
+      const controller = new AbortController();
+      const signal = controller.signal;
+      try {
+        const events = await app.loadAnnouncements(signal);
+        this.setActiveEvents(events);
+        this.status.textContent = events.length
+          ? `Lista atualizada em segundo plano: ${events.length} mensagem(ns) ativa(s) · ${this.selectedEvents().length} selecionada(s).`
+          : 'Lista atualizada em segundo plano: nenhum anúncio ativo.';
+      } catch (error) {
+        if (error.name !== 'AbortError') this.status.textContent = `Atualização dos anúncios falhou: ${error.message}`;
+      } finally { this.syncing = false; this.update(); }
     }
 
     update() {

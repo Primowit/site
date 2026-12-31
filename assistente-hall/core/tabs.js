@@ -1,13 +1,13 @@
 (() => {
   'use strict';
   const app = window.AssistenteLive;
+  app.tabVisible = name => {
+    const selector = app.selector;
+    return !!selector && !selector.panel.hidden && selector.panel.dataset.mode !== 'initial' && selector.tabs.active === name;
+  };
   app.PanelTabs = class {
     constructor() {
       this.names = ['mascotes', 'merlin', 'anuncios', 'anuncios-locais', 'merlin-fila', 'sons', 'membros', 'console', 'configuracoes'];
-      if (document.documentElement.classList.contains('embedded')) {
-        this.names.push('mensagens');
-        document.getElementById('tab-mensagens').hidden = false;
-      }
       this.active = 'mascotes';
       try { const saved = localStorage.getItem('AssistenteLive.activeTab'); if (this.names.includes(saved)) this.active = saved; } catch {}
       for (const name of this.names) {
@@ -37,11 +37,17 @@
         button.tabIndex = selected ? 0 : -1;
         document.getElementById(`pane-${item}`).hidden = !selected;
       }
-      if (name === 'merlin-fila') app.merlinPanel?.onOpen();
-      if (name === 'anuncios') app.eventsPanel?.onOpen();
-      if (name === 'anuncios-locais') app.eventsPanel?.onOpen();
-      if (name === 'merlin') app.merlinSettings?.refreshPreview();
+      this.showActive();
       if (focus) document.getElementById(`tab-${name}`).focus();
+    }
+    showActive() {
+      const name = this.active;
+      if (!app.tabVisible(name)) return;
+      if (name === 'mascotes') app.selector.animationEditor.render();
+      else app.selector.animationEditor.stopPreview();
+      if (name === 'merlin-fila') app.merlinPanel.onOpen();
+      if (name === 'anuncios' || name === 'anuncios-locais') app.eventsPanel.onOpen();
+      app.merlinSettings.showTab(name);
     }
   };
 })();

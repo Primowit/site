@@ -39,8 +39,9 @@
     if (!match || +match[1] > 23 || +match[2] > 59 || +(match[3] || 0) > 59) throw new Error('Hora fim inválida. Use HH:mm, de 00:00 a 23:59.');
     return +match[1] * 3600 + +match[2] * 60 + +(match[3] || 0);
   };
+  const hallClock = new Intl.DateTimeFormat('en', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
   app.eventInWindow = function (event, now = new Date()) {
-    const parts = new Intl.DateTimeFormat('en', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+    const parts = hallClock.formatToParts(now);
     const part = key => Number(parts.find(p => p.type === key).value);
     const day = part('year') * 10000 + part('month') * 100 + part('day');
     if (event.startDate && day < event.startDate || event.endDate && day > event.endDate) return false;

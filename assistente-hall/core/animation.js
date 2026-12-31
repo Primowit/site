@@ -11,12 +11,30 @@
       canvas.height = agent.definition.height;
     }
     clear() { this.context.clearRect(0, 0, this.canvas.width, this.canvas.height); }
+    async prepare(signal) {
+      app.checkSignal(signal);
+      const sheet = await app.loadSheet(this.agent);
+      app.checkSignal(signal);
+      this.sheet = sheet;
+    }
     draw(sprite) {
       const a = this.agent.definition.atlas;
       this.clear();
-      this.context.drawImage(this.agent.image,
+      if (!this.sheet) {
+        this.context.drawImage(this.agent.image, 0, 0, this.canvas.width, this.canvas.height);
+        return;
+      }
+      this.context.drawImage(this.sheet,
         (sprite % a.columns) * a.frameWidth, Math.floor(sprite / a.columns) * a.frameHeight,
         a.frameWidth, a.frameHeight, 0, 0, this.canvas.width, this.canvas.height);
+    }
+    async repeat(name, active, signal) {
+      // Um único quadro já permanece no canvas durante toda a leitura.
+      const still = this.agent.definition.animations[name]?.frames.length === 1;
+      while (active()) {
+        await this.play(name, signal);
+        if (still) break;
+      }
     }
     async play(name, signal) {
       if (this.playing) throw new Error('Já existe uma animação em execução.');
@@ -27,6 +45,7 @@
         window.parent.postMessage({ type: 'hall-animation', name, agent: app.currentPresenterId }, location.origin);
       }
       try {
+        if (!this.sheet) await this.prepare(signal);
         // Aguarda também o último quadro. Nenhum temporizador externo corta a sequência.
         for (const frame of animation.frames) {
           app.checkSignal(signal);
